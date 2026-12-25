@@ -5,10 +5,13 @@ description = "Analytics agent in Python that answers data questions through saf
 readme = "README.md"
 authors = [{ name = "Willard Macay" }]
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "psycopg[binary]>=3.3.11",
+]
 
 [project.scripts]
 askmetrics = "askmetrics:main"
+askmetrics-load = "askmetrics.load:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]

@@ -6,13 +6,18 @@ Analytics agent in Python that answers data questions through safe, tested tools
 
 > **Status:** early scaffold. The agent, MCP server and evals are not implemented yet.
 
+## Data
+
+Questions run against the Olist Brazilian e-commerce dataset. See [the dataset guide](docs/dataset.md) for a short explanation, table map, starter questions and how to load it into Postgres.
+
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run pytest
+uv run pytest                  # skips Postgres tests
+uv run --env-file .env pytest  # runs all tests; see .env.example
 uv run ruff check .
 uv run ruff format .
 ```
