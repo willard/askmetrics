@@ -14,7 +14,7 @@ Data: [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/data
 
 ## Metric functions
 
-[`askmetrics.metrics`](src/askmetrics/metrics.py) has typed, read-only functions that answer common questions. Every input is checked, and values reach the database only as query parameters.
+[`askmetrics.metrics`](src/askmetrics/metrics.py) has typed, read-only functions that answer common questions. Every input is checked, and values reach the database only as query parameters. See [why the agent uses tools and never writes SQL](docs/why-tools.md).
 
 They connect as a separate database user that can read the Olist tables and cannot change them. A query stops after 10 seconds, and a result over 1,000 rows is an error. After [loading the data](docs/dataset.md#getting-the-data), create the user once:
 
