@@ -97,14 +97,16 @@ These counts were measured on the Kaggle files dated 2021-10-01, after loading t
 
 ## Getting the data
 
-Download it from Kaggle and unzip the CSV files into `data/raw/`. Git ignores `data/`.
-
-Then load it into Postgres. Copy `.env.example` to `.env`, set your connection URL, and run:
+Copy `.env.example` to `.env`, set your Postgres connection URL, and run:
 
 ```bash
 createdb askmetrics  # once; add -h and -p if your server is not the default
-uv run --env-file .env askmetrics-load
+uv run --env-file .env askmetrics-load --download
 ```
+
+`--download` fetches any missing CSV files from Kaggle (about 45 MB, no account needed) into
+`data/raw/`, which Git ignores. Files already there are kept. To use files you downloaded yourself,
+unzip them into `data/raw/` and leave the option out.
 
 The tables go in a schema named `olist`. Every run replaces all rows in one transaction, so you can
 run it again at any time, and a failed run changes nothing. After editing

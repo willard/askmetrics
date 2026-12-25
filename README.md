@@ -10,6 +10,8 @@ Analytics agent in Python that answers data questions through safe, tested tools
 
 Questions run against the Olist Brazilian e-commerce dataset. See [the dataset guide](docs/dataset.md) for a short explanation, table map, starter questions and how to load it into Postgres.
 
+Data: [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (non-commercial use only). This repository does not include the data.
+
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/).
