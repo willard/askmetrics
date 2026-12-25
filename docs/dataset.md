@@ -72,7 +72,7 @@ Unless a question says otherwise:
 
 For questions in the words of a business user, see [business questions](business-questions.md).
 
-Expected answers are not recorded yet. Compute them with reviewed SQL, then use them as eval
+Expected answers to these ten are not recorded yet. Compute them with reviewed SQL, then use them as eval
 targets.
 
 ## Traps
