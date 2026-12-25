@@ -1,8 +1,5 @@
 import codecs
-import os
-import uuid
 import zipfile
-from collections.abc import Iterator
 from pathlib import Path
 
 import psycopg
@@ -83,22 +80,6 @@ def data_dir(tmp_path: Path) -> Path:
         bom = codecs.BOM_UTF8 if table == "category_translation" else b""
         (tmp_path / name).write_bytes(bom + SAMPLE[table].encode())
     return tmp_path
-
-
-@pytest.fixture
-def conn() -> Iterator[psycopg.Connection]:
-    url = os.environ.get("ASKMETRICS_TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("ASKMETRICS_TEST_DATABASE_URL is not set")
-    with psycopg.connect(url, autocommit=True, connect_timeout=10) as connection:
-        yield connection
-
-
-@pytest.fixture
-def schema(conn: psycopg.Connection) -> Iterator[str]:
-    name = f"test_{uuid.uuid4().hex}"
-    yield name
-    conn.execute(sql.SQL("DROP SCHEMA IF EXISTS {} CASCADE").format(sql.Identifier(name)))
 
 
 def rows(conn: psycopg.Connection, schema: str, table: str) -> list[tuple]:

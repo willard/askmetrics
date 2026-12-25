@@ -12,6 +12,30 @@ Questions run against the Olist Brazilian e-commerce dataset. See [the dataset g
 
 Data: [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/datasets/olistbr/brazilian-ecommerce), licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) (non-commercial use only). This repository does not include the data.
 
+## Metric functions
+
+[`askmetrics.metrics`](src/askmetrics/metrics.py) has typed, read-only functions that answer common questions. Callers choose dates and options, never SQL.
+
+| Function | Returns |
+|---|---|
+| `revenue_by_period` | Revenue, orders and average order value by day, week, month, quarter or year |
+| `top_products` | Best-selling products by revenue or units |
+| `top_categories` | Best-selling categories by revenue or units |
+| `revenue_by_state` | Revenue, orders and customers by state |
+| `late_deliveries_by_period` | Share of orders that arrived late |
+| `review_scores_by_delivery` | Review scores for late and on-time orders |
+
+```python
+import os
+from datetime import date
+
+from askmetrics import metrics
+
+with metrics.connect(os.environ["ASKMETRICS_DATABASE_URL"]) as conn:
+    for row in metrics.revenue_by_period(conn, date(2018, 1, 1), date(2018, 6, 30)):
+        print(row.period_start, row.revenue)
+```
+
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/).
