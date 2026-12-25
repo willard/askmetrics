@@ -1,6 +1,7 @@
 import codecs
 import os
 import uuid
+import zipfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import psycopg
 import pytest
 from psycopg import sql
 
-from askmetrics.load import TABLES, LoadError, load
+from askmetrics.load import TABLES, LoadError, download, load
 
 # Made-up rows. Order o1 has two items and two payments; o2 has no delivery date.
 SAMPLE = {
@@ -142,3 +143,62 @@ def test_failed_load_keeps_previous_rows(conn, schema, data_dir, table, content)
 def test_missing_files_are_named(tmp_path):
     with pytest.raises(LoadError, match="olist_orders_dataset.csv"):
         load(None, tmp_path)
+
+
+@pytest.fixture
+def archive(data_dir: Path) -> Path:
+    path = data_dir / "archive.zip"
+    with zipfile.ZipFile(path, "w") as file:
+        for name in TABLES.values():
+            file.write(data_dir / name, name)
+    return path
+
+
+def test_download_fetches_every_file(tmp_path, data_dir, archive):
+    target = tmp_path / "data" / "raw"
+    assert download(target, archive.as_uri()) == list(TABLES.values())
+    assert {path.name for path in target.iterdir()} == set(TABLES.values())
+    for name in TABLES.values():
+        assert (target / name).read_bytes() == (data_dir / name).read_bytes()
+
+
+def test_download_keeps_existing_files(tmp_path, archive):
+    target = tmp_path / "raw"
+    target.mkdir()
+    (target / TABLES["orders"]).write_text("mine")
+    assert TABLES["orders"] not in download(target, archive.as_uri())
+    assert (target / TABLES["orders"]).read_text() == "mine"
+
+
+def test_download_is_skipped_when_nothing_is_missing(data_dir):
+    assert download(data_dir, "file:///does-not-exist") == []
+
+
+def test_failed_download_leaves_no_files(tmp_path):
+    not_a_zip = tmp_path / "page.html"
+    not_a_zip.write_text("<html>")
+    incomplete = tmp_path / "incomplete.zip"
+    with zipfile.ZipFile(incomplete, "w") as file:
+        file.writestr(TABLES["customers"], SAMPLE["customers"])
+    for source in (not_a_zip, incomplete, tmp_path / "missing.zip"):
+        target = tmp_path / "raw"
+        with pytest.raises(LoadError):
+            download(target, source.as_uri())
+        assert list(target.iterdir()) == []
+
+
+def test_damaged_download_is_reported(tmp_path):
+    name = TABLES["customers"]
+    damaged = tmp_path / "damaged.zip"
+    with zipfile.ZipFile(damaged, "w", zipfile.ZIP_DEFLATED) as file:
+        for table in TABLES:
+            file.writestr(TABLES[table], SAMPLE[table])
+    content = bytearray(damaged.read_bytes())
+    start = content.index(name.encode()) + len(name)
+    content[start : start + 20] = b"\xff" * 20
+    damaged.write_bytes(content)
+
+    target = tmp_path / "raw"
+    with pytest.raises(LoadError, match="Could not download"):
+        download(target, damaged.as_uri())
+    assert list(target.iterdir()) == []

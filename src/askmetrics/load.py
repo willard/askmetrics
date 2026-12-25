@@ -4,13 +4,20 @@ import argparse
 import codecs
 import csv
 import os
+import shutil
 import sys
+import tempfile
+import urllib.request
+import zipfile
+import zlib
+from http.client import HTTPException
 from importlib.resources import files
 from pathlib import Path
 
 import psycopg
 from psycopg import sql
 
+DOWNLOAD_URL = "https://www.kaggle.com/api/v1/datasets/download/olistbr/brazilian-ecommerce"
 DATABASE_URL_VAR = "ASKMETRICS_DATABASE_URL"
 DEFAULT_DATA_DIR = Path("data/raw")
 DEFAULT_SCHEMA = "olist"
@@ -32,6 +39,35 @@ TABLES = {
 
 class LoadError(Exception):
     """The data could not be loaded. The database is left as it was."""
+
+
+def download(data_dir: Path, url: str = DOWNLOAD_URL) -> list[str]:
+    """Fetch the CSV files that are not in data_dir yet and return their names."""
+    missing = [name for name in TABLES.values() if not (data_dir / name).is_file()]
+    if not missing:
+        return []
+
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        # Unpack in a temporary folder, so a failed download never leaves a partial CSV file.
+        with tempfile.TemporaryDirectory(dir=data_dir, prefix=".download-") as temp:
+            archive_path = Path(temp) / "olist.zip"
+            with (
+                urllib.request.urlopen(url, timeout=60) as response,
+                archive_path.open("wb") as file,
+            ):
+                shutil.copyfileobj(response, file)
+            with zipfile.ZipFile(archive_path) as archive:
+                absent = sorted(set(missing) - set(archive.namelist()))
+                if absent:
+                    raise LoadError(f"Not in the download: {', '.join(absent)}")
+                for name in missing:
+                    archive.extract(name, temp)
+            for name in missing:
+                (Path(temp) / name).replace(data_dir / name)
+    except (OSError, HTTPException, zipfile.BadZipFile, zlib.error) as error:
+        raise LoadError(f"Could not download the data: {error}") from error
+    return missing
 
 
 def load(conn: psycopg.Connection, data_dir: Path, schema: str = DEFAULT_SCHEMA) -> dict[str, int]:
@@ -80,12 +116,19 @@ def _copy(cur: psycopg.Cursor, table: str, path: Path) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=DEFAULT_DATA_DIR)
+    parser.add_argument(
+        "--download",
+        action="store_true",
+        help="first download any missing CSV files from Kaggle (about 45 MB)",
+    )
     args = parser.parse_args()
 
     url = os.environ.get(DATABASE_URL_VAR)
     if not url:
         sys.exit(f"Set {DATABASE_URL_VAR}. See .env.example.")
     try:
+        if args.download and (names := download(args.data_dir)):
+            print(f"Downloaded {len(names)} files to {args.data_dir}")
         with psycopg.connect(url, connect_timeout=10) as conn:
             counts = load(conn, args.data_dir)
     except (LoadError, psycopg.Error) as error:
