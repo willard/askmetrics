@@ -32,7 +32,8 @@ Questions 18 to 20 cannot be answered from the data. The
 
 ## Check the results
 
-With the data [loaded into Postgres](../docs/dataset.md#getting-the-data), run:
+With the data [loaded into Postgres](../docs/dataset.md#getting-the-data) and the
+[read-only user](../README.md#metric-functions) created, run:
 
 ```bash
 uv run --env-file .env python evals/run.py

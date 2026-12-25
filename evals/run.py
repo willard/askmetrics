@@ -9,6 +9,8 @@ from pathlib import Path
 
 import psycopg
 
+from askmetrics.db import READER_URL_VAR, connect
+
 SQL_DIR = Path(__file__).parent / "business"
 
 
@@ -26,12 +28,11 @@ def main() -> None:
     parser.add_argument("--update", action="store_true", help="save results as the expected ones")
     args = parser.parse_args()
 
-    url = os.environ.get("ASKMETRICS_DATABASE_URL")
+    url = os.environ.get(READER_URL_VAR)
     if not url:
-        sys.exit("Set ASKMETRICS_DATABASE_URL. See .env.example.")
+        sys.exit(f"Set {READER_URL_VAR}. See .env.example.")
     failed = []
-    with psycopg.connect(url, connect_timeout=10) as conn:
-        conn.read_only = True
+    with connect(url) as conn:
         for path in sorted(SQL_DIR.glob("*.sql")):
             result = run(conn, path)
             expected = path.with_suffix(".csv")
