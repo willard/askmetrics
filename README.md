@@ -14,7 +14,7 @@ Data: [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/data
 
 ## Metric functions
 
-[`askmetrics.metrics`](src/askmetrics/metrics.py) has typed, read-only functions that answer common questions. Callers choose dates and options, never SQL.
+[`askmetrics.metrics`](src/askmetrics/metrics.py) has typed, read-only functions that answer common questions. Every input is checked, and values reach the database only as query parameters.
 
 | Function | Returns |
 |---|---|

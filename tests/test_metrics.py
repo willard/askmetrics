@@ -1,6 +1,7 @@
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from importlib.resources import files
+from typing import get_args
 
 import psycopg
 import pytest
@@ -125,24 +126,90 @@ def test_review_scores_by_delivery(db):
     ]
 
 
+DATE_RANGE_FUNCTIONS = [
+    metrics.revenue_by_period,
+    metrics.top_products,
+    metrics.top_categories,
+    metrics.revenue_by_state,
+    metrics.late_deliveries_by_period,
+    metrics.review_scores_by_delivery,
+]
+INJECTION = "revenue; DROP TABLE orders"
+
+
+class NoQueries:
+    """Stands in for a connection and fails the test if it is used."""
+
+    def cursor(self, **_):
+        pytest.fail("a query ran before the input was checked")
+
+
+@pytest.mark.parametrize("function", DATE_RANGE_FUNCTIONS)
 @pytest.mark.parametrize(
-    "call",
+    ("start", "end"),
     [
-        lambda: metrics.revenue_by_period(None, MAR_31, JAN_1),
-        lambda: metrics.revenue_by_period(None, date(1900, 1, 1), MAR_31),
-        lambda: metrics.revenue_by_period(None, JAN_1, MAR_31, "decade"),
-        lambda: metrics.late_deliveries_by_period(None, JAN_1, MAR_31, "decade"),
-        lambda: metrics.top_products(None, JAN_1, MAR_31, limit=0),
-        lambda: metrics.top_products(None, JAN_1, MAR_31, limit=101),
-        lambda: metrics.top_products(None, JAN_1, MAR_31, rank_by="price; DROP TABLE orders"),
-        lambda: metrics.top_categories(None, JAN_1, MAR_31, limit=-1),
-        lambda: metrics.revenue_by_state(None, MAR_31, JAN_1),
-        lambda: metrics.review_scores_by_delivery(None, MAR_31, JAN_1),
+        (MAR_31, JAN_1),
+        (date(1900, 1, 1), MAR_31),
+        ("2018-01-01", MAR_31),
+        (JAN_1, "2018-03-31' OR '1'='1"),
+        (JAN_1, None),
+        (datetime(2018, 1, 1, 12), MAR_31),
+        (20180101, MAR_31),
     ],
 )
-def test_invalid_values_are_rejected_before_any_query(call):
+def test_invalid_dates_are_rejected(function, start, end):
     with pytest.raises(ValueError, match="must"):
-        call()
+        function(NoQueries(), start, end)
+
+
+@pytest.mark.parametrize("function", [metrics.revenue_by_period, metrics.late_deliveries_by_period])
+@pytest.mark.parametrize("period", ["decade", "Month", "", None, 1, ["month"], INJECTION])
+def test_invalid_periods_are_rejected(function, period):
+    with pytest.raises(ValueError, match="period must be one of"):
+        function(NoQueries(), JAN_1, MAR_31, period)
+
+
+@pytest.mark.parametrize("function", [metrics.top_products, metrics.top_categories])
+@pytest.mark.parametrize(
+    "options",
+    [{"limit": value} for value in (0, -1, 101, 5.0, "5", True, None, INJECTION)]
+    + [{"rank_by": value} for value in ("price", "", None, ["units"], INJECTION)],
+)
+def test_invalid_ranking_options_are_rejected(function, options):
+    with pytest.raises(ValueError, match="must be"):
+        function(NoQueries(), JAN_1, MAR_31, **options)
+
+
+@pytest.mark.parametrize("url", ["", "  ", None, 5432])
+def test_invalid_urls_are_rejected(url):
+    with pytest.raises(ValueError, match="url must be"):
+        metrics.connect(url)
+
+
+def test_sql_text_never_depends_on_input(monkeypatch):
+    queries = {}
+
+    def record(conn, row_type, query, params):
+        queries.setdefault(row_type, set()).add(query)
+        assert {start, end, *options.values()} <= set(params.values())
+        return []
+
+    monkeypatch.setattr(metrics, "_fetch", record)
+    for start, end in [(JAN_1, MAR_31), (date(2017, 5, 6), date(2017, 7, 8))]:
+        options = {}
+        metrics.revenue_by_state(None, start, end)
+        metrics.review_scores_by_delivery(None, start, end)
+        for period in get_args(metrics.Period):
+            options = {"period": period}
+            metrics.revenue_by_period(None, start, end, **options)
+            metrics.late_deliveries_by_period(None, start, end, **options)
+        for rank_by in get_args(metrics.RankBy):
+            for limit in (1, 100):
+                options = {"rank_by": rank_by, "limit": limit}
+                metrics.top_products(None, start, end, **options)
+                metrics.top_categories(None, start, end, **options)
+    assert len(queries) == len(DATE_RANGE_FUNCTIONS)
+    assert all(len(texts) == 1 for texts in queries.values())
 
 
 def test_connect_cannot_write(database_url):
