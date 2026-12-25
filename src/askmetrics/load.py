@@ -9,6 +9,7 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
+import zlib
 from http.client import HTTPException
 from importlib.resources import files
 from pathlib import Path
@@ -64,7 +65,7 @@ def download(data_dir: Path, url: str = DOWNLOAD_URL) -> list[str]:
                     archive.extract(name, temp)
             for name in missing:
                 (Path(temp) / name).replace(data_dir / name)
-    except (OSError, HTTPException, zipfile.BadZipFile) as error:
+    except (OSError, HTTPException, zipfile.BadZipFile, zlib.error) as error:
         raise LoadError(f"Could not download the data: {error}") from error
     return missing
 

@@ -185,3 +185,20 @@ def test_failed_download_leaves_no_files(tmp_path):
         with pytest.raises(LoadError):
             download(target, source.as_uri())
         assert list(target.iterdir()) == []
+
+
+def test_damaged_download_is_reported(tmp_path):
+    name = TABLES["customers"]
+    damaged = tmp_path / "damaged.zip"
+    with zipfile.ZipFile(damaged, "w", zipfile.ZIP_DEFLATED) as file:
+        for table in TABLES:
+            file.writestr(TABLES[table], SAMPLE[table])
+    content = bytearray(damaged.read_bytes())
+    start = content.index(name.encode()) + len(name)
+    content[start : start + 20] = b"\xff" * 20
+    damaged.write_bytes(content)
+
+    target = tmp_path / "raw"
+    with pytest.raises(LoadError, match="Could not download"):
+        download(target, damaged.as_uri())
+    assert list(target.iterdir()) == []
