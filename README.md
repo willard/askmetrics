@@ -48,8 +48,8 @@ Requires [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
-uv run pytest                  # skips Postgres tests
-uv run --env-file .env pytest  # runs all tests; see .env.example
+uv run pytest                  # skips tests that need Postgres
+uv run --env-file .env pytest  # runs all tests; needs the loaded data and read-only user
 uv run ruff check .
 uv run ruff format .
 ```
