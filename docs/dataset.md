@@ -70,6 +70,8 @@ Unless a question says otherwise:
 | 9 | What share of total payment value came from each payment type? | Shares that add up to 100% |
 | 10 | Which 10 sellers with at least 50 delivered orders have the highest late rate? | Minimum sample, distinct orders |
 
+For questions in the words of a business user, see [business questions](business-questions.md).
+
 Expected answers are not recorded yet. Compute them with reviewed SQL, then use them as eval
 targets.
 
