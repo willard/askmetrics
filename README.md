@@ -16,6 +16,12 @@ Data: [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/data
 
 [`askmetrics.metrics`](src/askmetrics/metrics.py) has typed, read-only functions that answer common questions. Every input is checked, and values reach the database only as query parameters.
 
+They connect as a separate database user that can read the Olist tables and cannot change them. A query stops after 10 seconds, and a result over 1,000 rows is an error. After [loading the data](docs/dataset.md#getting-the-data), create the user once:
+
+```bash
+uv run --env-file .env askmetrics-create-reader
+```
+
 | Function | Returns |
 |---|---|
 | `revenue_by_period` | Revenue, orders and average order value by day, week, month, quarter or year |
@@ -29,9 +35,9 @@ Data: [Brazilian E-Commerce Public Dataset by Olist](https://www.kaggle.com/data
 import os
 from datetime import date
 
-from askmetrics import metrics
+from askmetrics import db, metrics
 
-with metrics.connect(os.environ["ASKMETRICS_DATABASE_URL"]) as conn:
+with db.connect(os.environ["ASKMETRICS_READER_DATABASE_URL"]) as conn:
     for row in metrics.revenue_by_period(conn, date(2018, 1, 1), date(2018, 6, 30)):
         print(row.period_start, row.revenue)
 ```

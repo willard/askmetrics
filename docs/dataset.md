@@ -111,7 +111,8 @@ unzip them into `data/raw/` and leave the option out.
 The tables go in a schema named `olist`. Every run replaces all rows in one transaction, so you can
 run it again at any time, and a failed run changes nothing. After editing
 [`schema.sql`](../src/askmetrics/schema.sql), drop the `olist` schema before loading again, because
-existing tables are not altered.
+existing tables are not altered. Then run `askmetrics-create-reader` again, because dropping the
+schema also removes the read-only user's access.
 
 The license is [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): credit Olist,
 non-commercial use only, and share adaptations under the same license. Do not commit the data.

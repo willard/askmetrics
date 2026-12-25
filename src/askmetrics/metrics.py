@@ -5,6 +5,8 @@ and dates are purchase dates. Both the start and end dates are included.
 
 The functions only read. Every input is checked first, and an invalid one raises ValueError before
 any query runs. The SQL text is fixed: values reach the database only as query parameters.
+A result of more than MAX_ROWS rows also raises ValueError, because a cut-off result would look
+complete. Use askmetrics.db.connect() for the connection.
 """
 
 from dataclasses import dataclass
@@ -20,7 +22,7 @@ RankBy = Literal["revenue", "units"]
 
 MAX_LIMIT = 100
 MAX_DAYS = 3660
-STATEMENT_TIMEOUT_MS = 10_000
+MAX_ROWS = 1000
 
 _PERIOD_STEPS = {
     "day": "1 day",
@@ -81,22 +83,6 @@ class DeliveryReviews:
     low_score_pct: Decimal  # share of reviews with one or two stars
 
 
-def connect(url: str) -> psycopg.Connection:
-    """Open a connection that is read-only by default and stops slow queries."""
-    # An empty URL would silently connect to whatever the PG* environment variables name.
-    if not isinstance(url, str) or not url.strip():
-        raise ValueError("url must be a non-empty string")
-    return psycopg.connect(
-        url,
-        autocommit=True,
-        connect_timeout=10,
-        options=(
-            "-c search_path=olist -c default_transaction_read_only=on "
-            f"-c statement_timeout={STATEMENT_TIMEOUT_MS}"
-        ),
-    )
-
-
 def revenue_by_period(
     conn: psycopg.Connection, start: date, end: date, period: Period = "month"
 ) -> list[PeriodRevenue]:
@@ -129,6 +115,7 @@ def revenue_by_period(
         ) AS p (period_start)
         LEFT JOIN sales s USING (period_start)
         ORDER BY 1
+        LIMIT %(row_limit)s
     """
     params = {"start": start, "end": end, "period": period, "step": _PERIOD_STEPS[period]}
     return _fetch(conn, PeriodRevenue, query, params)
@@ -240,6 +227,7 @@ def revenue_by_state(conn: psycopg.Connection, start: date, end: date) -> list[S
           AND o.order_purchase_timestamp < %(end)s::date + 1
         GROUP BY 1
         ORDER BY revenue DESC, state
+        LIMIT %(row_limit)s
     """
     return _fetch(conn, StateSales, query, {"start": start, "end": end})
 
@@ -281,6 +269,7 @@ def late_deliveries_by_period(
         ) AS p (period_start)
         LEFT JOIN delivered d USING (period_start)
         ORDER BY 1
+        LIMIT %(row_limit)s
     """
     params = {"start": start, "end": end, "period": period, "step": _PERIOD_STEPS[period]}
     return _fetch(conn, PeriodLateness, query, params)
@@ -312,6 +301,7 @@ def review_scores_by_delivery(
           AND o.order_purchase_timestamp < %(end)s::date + 1
         GROUP BY 1
         ORDER BY 1
+        LIMIT %(row_limit)s
     """
     return _fetch(conn, DeliveryReviews, query, {"start": start, "end": end})
 
@@ -319,8 +309,14 @@ def review_scores_by_delivery(
 def _fetch[Row](
     conn: psycopg.Connection, row_type: type[Row], query: str, params: dict[str, Any]
 ) -> list[Row]:
+    # One row over the limit is enough to tell that the result is too long.
     with conn.cursor(row_factory=class_row(row_type)) as cursor:
-        return cursor.execute(query, params).fetchall()
+        rows = cursor.execute(query, {**params, "row_limit": MAX_ROWS + 1}).fetchall()
+    if len(rows) > MAX_ROWS:
+        raise ValueError(
+            f"the result must be at most {MAX_ROWS} rows; use a shorter date range or longer period"
+        )
+    return rows
 
 
 def _check_dates(start: date, end: date) -> None:

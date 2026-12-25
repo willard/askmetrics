@@ -180,12 +180,6 @@ def test_invalid_ranking_options_are_rejected(function, options):
         function(NoQueries(), JAN_1, MAR_31, **options)
 
 
-@pytest.mark.parametrize("url", ["", "  ", None, 5432])
-def test_invalid_urls_are_rejected(url):
-    with pytest.raises(ValueError, match="url must be"):
-        metrics.connect(url)
-
-
 def test_sql_text_never_depends_on_input(monkeypatch):
     queries = {}
 
@@ -210,11 +204,12 @@ def test_sql_text_never_depends_on_input(monkeypatch):
                 metrics.top_categories(None, start, end, **options)
     assert len(queries) == len(DATE_RANGE_FUNCTIONS)
     assert all(len(texts) == 1 for texts in queries.values())
+    assert all("LIMIT %(" in text for texts in queries.values() for text in texts)
 
 
-def test_connect_cannot_write(database_url):
-    with (
-        metrics.connect(database_url) as conn,
-        pytest.raises(psycopg.errors.ReadOnlySqlTransaction),
-    ):
-        conn.execute("CREATE TABLE public.should_not_exist (id int)")
+def test_too_many_rows_is_an_error(db):
+    start, last = date(2015, 1, 1), date(2017, 9, 26)
+    assert len(metrics.revenue_by_period(db, start, last, "day")) == metrics.MAX_ROWS
+    for function in (metrics.revenue_by_period, metrics.late_deliveries_by_period):
+        with pytest.raises(ValueError, match="at most 1000 rows"):
+            function(db, start, date(2017, 9, 27), "day")
