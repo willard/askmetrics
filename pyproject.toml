@@ -31,4 +31,5 @@ addopts = "-ra --strict-markers"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "SIM"]
+# S608 rejects SQL built from strings.
+select = ["E", "F", "I", "UP", "B", "SIM", "S608"]

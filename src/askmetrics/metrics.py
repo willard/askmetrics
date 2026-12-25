@@ -3,11 +3,12 @@
 Definitions follow docs/dataset.md: revenue is item price on delivered orders, without freight,
 and dates are purchase dates. Both the start and end dates are included.
 
-The functions only read. Callers choose values, never SQL, and invalid values raise ValueError.
+The functions only read. Every input is checked first, and an invalid one raises ValueError before
+any query runs. The SQL text is fixed: values reach the database only as query parameters.
 """
 
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal, get_args
 
@@ -27,10 +28,6 @@ _PERIOD_STEPS = {
     "month": "1 month",
     "quarter": "3 months",
     "year": "1 year",
-}
-_RANK_ORDER = {
-    "revenue": "revenue DESC, units DESC",
-    "units": "units DESC, revenue DESC",
 }
 
 
@@ -86,6 +83,9 @@ class DeliveryReviews:
 
 def connect(url: str) -> psycopg.Connection:
     """Open a connection that is read-only by default and stops slow queries."""
+    # An empty URL would silently connect to whatever the PG* environment variables name.
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError("url must be a non-empty string")
     return psycopg.connect(
         url,
         autocommit=True,
@@ -148,25 +148,32 @@ def top_products(
     _check_dates(start, end)
     _check_limit(limit)
     _check_choice("rank_by", rank_by, RankBy)
-    query = f"""
-        SELECT
-            p.product_id,
-            coalesce(t.product_category_name_english, p.product_category_name, 'unknown')
-                AS category,
-            count(*) AS units,
-            sum(i.price) AS revenue
-        FROM orders o
-        JOIN order_items i USING (order_id)
-        JOIN products p USING (product_id)
-        LEFT JOIN category_translation t USING (product_category_name)
-        WHERE o.order_status = 'delivered'
-          AND o.order_purchase_timestamp >= %(start)s::date
-          AND o.order_purchase_timestamp < %(end)s::date + 1
-        GROUP BY 1, 2
-        ORDER BY {_RANK_ORDER[rank_by]}, product_id
+    query = """
+        SELECT * FROM (
+            SELECT
+                p.product_id,
+                coalesce(t.product_category_name_english, p.product_category_name, 'unknown')
+                    AS category,
+                count(*) AS units,
+                sum(i.price) AS revenue
+            FROM orders o
+            JOIN order_items i USING (order_id)
+            JOIN products p USING (product_id)
+            LEFT JOIN category_translation t USING (product_category_name)
+            WHERE o.order_status = 'delivered'
+              AND o.order_purchase_timestamp >= %(start)s::date
+              AND o.order_purchase_timestamp < %(end)s::date + 1
+            GROUP BY 1, 2
+        ) AS sales
+        ORDER BY
+            CASE WHEN %(rank_by)s = 'revenue' THEN revenue ELSE units END DESC,
+            revenue DESC,
+            units DESC,
+            product_id
         LIMIT %(limit)s
     """
-    return _fetch(conn, ProductSales, query, {"start": start, "end": end, "limit": limit})
+    params = {"start": start, "end": end, "rank_by": rank_by, "limit": limit}
+    return _fetch(conn, ProductSales, query, params)
 
 
 def top_categories(
@@ -184,25 +191,32 @@ def top_categories(
     _check_dates(start, end)
     _check_limit(limit)
     _check_choice("rank_by", rank_by, RankBy)
-    query = f"""
-        SELECT
-            coalesce(t.product_category_name_english, p.product_category_name, 'unknown')
-                AS category,
-            count(DISTINCT o.order_id) AS orders,
-            count(*) AS units,
-            sum(i.price) AS revenue
-        FROM orders o
-        JOIN order_items i USING (order_id)
-        JOIN products p USING (product_id)
-        LEFT JOIN category_translation t USING (product_category_name)
-        WHERE o.order_status = 'delivered'
-          AND o.order_purchase_timestamp >= %(start)s::date
-          AND o.order_purchase_timestamp < %(end)s::date + 1
-        GROUP BY 1
-        ORDER BY {_RANK_ORDER[rank_by]}, category
+    query = """
+        SELECT * FROM (
+            SELECT
+                coalesce(t.product_category_name_english, p.product_category_name, 'unknown')
+                    AS category,
+                count(DISTINCT o.order_id) AS orders,
+                count(*) AS units,
+                sum(i.price) AS revenue
+            FROM orders o
+            JOIN order_items i USING (order_id)
+            JOIN products p USING (product_id)
+            LEFT JOIN category_translation t USING (product_category_name)
+            WHERE o.order_status = 'delivered'
+              AND o.order_purchase_timestamp >= %(start)s::date
+              AND o.order_purchase_timestamp < %(end)s::date + 1
+            GROUP BY 1
+        ) AS sales
+        ORDER BY
+            CASE WHEN %(rank_by)s = 'revenue' THEN revenue ELSE units END DESC,
+            revenue DESC,
+            units DESC,
+            category
         LIMIT %(limit)s
     """
-    return _fetch(conn, CategorySales, query, {"start": start, "end": end, "limit": limit})
+    params = {"start": start, "end": end, "rank_by": rank_by, "limit": limit}
+    return _fetch(conn, CategorySales, query, params)
 
 
 def revenue_by_state(conn: psycopg.Connection, start: date, end: date) -> list[StateSales]:
@@ -310,6 +324,10 @@ def _fetch[Row](
 
 
 def _check_dates(start: date, end: date) -> None:
+    for name, value in (("start", start), ("end", end)):
+        # A datetime is also a date in Python, but its time of day would be ignored.
+        if not isinstance(value, date) or isinstance(value, datetime):
+            raise ValueError(f"{name} must be a date, not {value!r}")
     if start > end:
         raise ValueError(f"start ({start}) must not be after end ({end})")
     if (end - start).days >= MAX_DAYS:
@@ -317,8 +335,9 @@ def _check_dates(start: date, end: date) -> None:
 
 
 def _check_limit(limit: int) -> None:
-    if not 1 <= limit <= MAX_LIMIT:
-        raise ValueError(f"limit must be from 1 to {MAX_LIMIT}, not {limit}")
+    # True and False are also integers in Python.
+    if not isinstance(limit, int) or isinstance(limit, bool) or not 1 <= limit <= MAX_LIMIT:
+        raise ValueError(f"limit must be a whole number from 1 to {MAX_LIMIT}, not {limit!r}")
 
 
 def _check_choice(name: str, value: str, choices: Any) -> None:
