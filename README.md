@@ -4,7 +4,7 @@
 
 Analytics agent in Python that answers data questions through safe, tested tools, with an MCP server and scored evals.
 
-> **Status:** early scaffold. The agent, MCP server and evals are not implemented yet.
+> **Status:** early scaffold. The agent works, but its answers have only been checked by hand on a few questions. The MCP server and scored evals are not implemented yet.
 
 ## Data
 
@@ -41,6 +41,17 @@ with db.connect(os.environ["ASKMETRICS_READER_DATABASE_URL"]) as conn:
     for row in metrics.revenue_by_period(conn, date(2018, 1, 1), date(2018, 6, 30)):
         print(row.period_start, row.revenue)
 ```
+
+## Agent
+
+[`askmetrics.agent`](src/askmetrics/agent.py) answers questions in plain language. It is a hand-written loop: the model names a tool, the code runs it and sends back the result, and this repeats until the model answers. [`askmetrics.tools`](src/askmetrics/tools.py) describes the metric functions to the model.
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+uv run --env-file .env askmetrics-ask "How much did we grow in the first half of 2018?"
+```
+
+Each question makes paid calls to the Claude API and sends it the question and the tool results. The database itself stays local.
 
 ## Development
 

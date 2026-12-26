@@ -6,6 +6,7 @@ readme = "README.md"
 authors = [{ name = "Willard Macay" }]
 requires-python = ">=3.12"
 dependencies = [
+    "anthropic>=2.25.0",
     "psycopg[binary]>=3.3.11",
 ]
 
@@ -13,6 +14,7 @@ dependencies = [
 askmetrics = "askmetrics:main"
 askmetrics-load = "askmetrics.load:main"
 askmetrics-create-reader = "askmetrics.db:main"
+askmetrics-ask = "askmetrics.agent:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
