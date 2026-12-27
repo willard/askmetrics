@@ -14,7 +14,7 @@ from pathlib import Path
 import psycopg
 
 from askmetrics import db, runs
-from askmetrics.claude import ClaudeModel
+from askmetrics.claude import DEFAULT_MODEL, ClaudeModel
 from askmetrics.model import Message, Model, ModelError, ToolResult
 from askmetrics.runs import Run, ToolRun
 from askmetrics.tools import TOOLS, run_tool
@@ -45,12 +45,21 @@ class AgentError(Exception):
     """The agent stopped without an answer."""
 
 
-def ask(model: Model, conn: psycopg.Connection, question: str, max_steps: int = MAX_STEPS) -> Run:
+def ask(
+    model: Model,
+    conn: psycopg.Connection,
+    question: str,
+    max_steps: int = MAX_STEPS,
+    run: Run | None = None,
+) -> Run:
     """Ask the model, running the tools it calls, and return a record of what happened.
 
     Failures are part of the record: the outcome is "error" and error says why.
+    Pass a run to have it filled in, which keeps the record even if ask() is interrupted.
     """
-    run = Run(question, model.name, started_at=datetime.now(UTC))
+    if run is None:
+        run = Run(question, model.name, started_at=datetime.now(UTC))
+    run.model = model.name
     start = time.monotonic()
     try:
         run.answer = _loop(model, conn, run, max_steps)
@@ -60,7 +69,8 @@ def ask(model: Model, conn: psycopg.Connection, question: str, max_steps: int = 
     except psycopg.Error as error:
         # The model cannot fix the database, so stop instead of paying for more steps.
         run.error = f"The database failed: {error}"
-    run.seconds = round(time.monotonic() - start, 2)
+    finally:
+        run.seconds = round(time.monotonic() - start, 2)
     return run
 
 
@@ -112,11 +122,24 @@ def main() -> None:
     url = os.environ.get(db.READER_URL_VAR, "").strip()
     if not url:
         sys.exit(f"Set {db.READER_URL_VAR}. See .env.example.")
+
+    run = Run(args.question, DEFAULT_MODEL, started_at=datetime.now(UTC))
     try:
+        model = ClaudeModel()
         with db.connect(url) as conn:
-            run = ask(ClaudeModel(), conn, args.question)
+            ask(model, conn, args.question, run=run)
+    except ModelError as error:
+        run.error = str(error)
     except (PermissionError, psycopg.Error) as error:
+        # The full message can repeat a mistyped URL, password included, so keep it out of the log.
+        run.error = f"Could not connect to the database ({type(error).__name__})."
         sys.exit(f"Could not connect to the database: {error}")
+    except BaseException as error:
+        # Ctrl-C or a bug. The tokens so far are already paid for, so they belong in the log.
+        run.error = f"Stopped by {type(error).__name__}."
+        raise
+    finally:
+        _log(run, args.log)
 
     for call in run.tool_calls:
         inputs = ", ".join(f"{name}={value}" for name, value in call.input.items())
@@ -124,12 +147,15 @@ def main() -> None:
     if run.answer:
         print(run.answer)
     print(_summary(run))
-    try:
-        runs.append(run, args.log)
-    except OSError as error:
-        print(f"Could not write the log: {error}", file=sys.stderr)
     if run.error:
         sys.exit(f"No answer: {run.error}")
+
+
+def _log(run: Run, path: Path) -> None:
+    try:
+        runs.append(run, path)
+    except OSError as error:
+        print(f"Could not write the log: {error}", file=sys.stderr)
 
 
 def _summary(run: Run) -> str:

@@ -21,7 +21,10 @@ STOPS = {"end_turn": "answer", "tool_use": "tool_calls"}
 class ClaudeModel:
     def __init__(self, name: str = DEFAULT_MODEL, client: anthropic.Anthropic | None = None):
         self.name = name
-        self._client = client or anthropic.Anthropic()
+        try:
+            self._client = client or anthropic.Anthropic()
+        except anthropic.AnthropicError as error:  # such as a broken sign-in profile
+            raise ModelError(str(error)) from error
 
     def reply(self, system: str, tools: list[dict[str, Any]], messages: list[Message]) -> Reply:
         try:

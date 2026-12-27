@@ -26,7 +26,7 @@ class ScriptedModel:
     def reply(self, system, tools, messages):
         self.conversations.append(list(messages))
         reply = self.replies.pop(0)
-        if isinstance(reply, Exception):
+        if isinstance(reply, BaseException):
             raise reply
         return reply
 
@@ -154,12 +154,13 @@ def command(monkeypatch, tmp_path):
     def run(*replies, log=tmp_path / "logs" / "runs.jsonl"):
         monkeypatch.setenv(agent.db.READER_URL_VAR, "unused")
         monkeypatch.setattr("sys.argv", ["askmetrics-ask", "Lucro é bom?", "--log", str(log)])
-        monkeypatch.setattr(agent.db, "connect", lambda url: contextlib.nullcontext())
+        monkeypatch.setattr(agent.db, "connect", run.connect)
         monkeypatch.setattr(agent, "run_tool", lambda *_: ("[]", False))
         monkeypatch.setattr(agent, "ClaudeModel", lambda: ScriptedModel(*replies))
         agent.main()
 
     run.log = tmp_path / "logs" / "runs.jsonl"
+    run.connect = lambda url: contextlib.nullcontext()
     return run
 
 
@@ -184,6 +185,43 @@ def test_every_run_is_logged(command, capsys):
     }
     assert (bad["outcome"], bad["error"]) == ("error", "offline")
     assert "R$5\n[2 steps, 220 tokens, $0.0200," in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt(), RuntimeError("bug")])
+def test_interrupted_run_is_logged_with_what_it_cost(command, stop):
+    with pytest.raises(type(stop)):
+        command(calls(QUARTER), stop)
+    run = json.loads(command.log.read_text())
+    assert (run["outcome"], run["error"]) == ("error", f"Stopped by {type(stop).__name__}.")
+    assert (run["steps"], run["input_tokens"], run["cost_usd"]) == (1, 100, "0.01")
+    assert len(run["tool_calls"]) == 1
+
+
+def test_failed_connection_is_logged_without_the_url(command):
+    def fail(url):
+        raise psycopg.OperationalError("bad url: secret")
+
+    command.connect = fail
+    with pytest.raises(SystemExit, match="Could not connect to the database: bad url"):
+        command()
+    run = json.loads(command.log.read_text())
+    assert run["error"] == "Could not connect to the database (OperationalError)."
+    assert (run["outcome"], run["steps"]) == ("error", 0)
+
+
+def test_broken_sign_in_is_explained_and_logged(monkeypatch, tmp_path):
+    for name in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ANTHROPIC_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("ANTHROPIC_PROFILE", "missing")
+    monkeypatch.setenv(agent.db.READER_URL_VAR, "unused")
+    log = tmp_path / "runs.jsonl"
+    monkeypatch.setattr("sys.argv", ["askmetrics-ask", "Revenue?", "--log", str(log)])
+    with pytest.raises(SystemExit, match="No answer: Config file not found"):
+        agent.main()
+    run = json.loads(log.read_text())
+    assert run["outcome"] == "error"
+    assert "Config file not found" in run["error"]
 
 
 def test_answer_is_shown_even_if_the_log_fails(command, capsys, tmp_path):
