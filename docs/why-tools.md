@@ -1,8 +1,7 @@
 # Why the agent uses tools and never writes SQL
 
-The agent is not built yet. This is the rule it will follow: it picks a
-[metric function](../README.md#metric-functions) and fills in the dates and options. It never writes
-or edits SQL.
+The [agent](../README.md#agent) picks a [metric function](../README.md#metric-functions) and fills in
+the dates and options. It never writes or edits SQL.
 
 **Wrong SQL often looks right.** It runs without an error and returns a believable number. Two
 examples from this dataset:
