@@ -7,28 +7,33 @@ the tool and sends back the result, and that repeats until the model replies wit
 import argparse
 import os
 import sys
-from dataclasses import dataclass, field
-from typing import Any
+import time
+from datetime import UTC, datetime
+from pathlib import Path
 
-import anthropic
 import psycopg
 
-from askmetrics import db
+from askmetrics import db, runs
+from askmetrics.claude import ClaudeModel
+from askmetrics.model import Message, Model, ModelError, ToolResult
+from askmetrics.runs import Run, ToolRun
 from askmetrics.tools import TOOLS, run_tool
 
-MODEL = "claude-opus-5-6"
-MAX_TOKENS = 16_000
-MAX_TURNS = 10
+MAX_STEPS = 10
+CANNOT_ANSWER = "I can't answer that"
 
-SYSTEM_PROMPT = """\
+SYSTEM_PROMPT = f"""\
 You answer business questions about Olist, a Brazilian online marketplace, using only the tools.
 
 - The data covers purchases from September 2016 to October 2018. Only January 2017 to August 2018 \
 is complete enough for trends. Treat the end of August 2018 as today.
 - Money is in Brazilian reais (R$). Revenue is item price on delivered orders, without freight.
 - Take every number from a tool result, or calculate it from one. Never guess.
-- If the tools cannot answer the question, say what is missing. Offer the closest answer they can \
-give, and label it as that.
+- If no tool can answer the question, start your reply with exactly "{CANNOT_ANSWER}". Then say \
+what is missing, and offer the closest thing the tools can answer, labeled as that. Do this for \
+questions that are not about this data too.
+- If the tools can answer the question, or a useful part of it, do not use that phrase. Answer, \
+and say what is missing.
 - Say which dates you used. If a word in the question could mean several things, say which meaning \
 you chose.
 - When two things move together, do not claim that one causes the other.
@@ -40,72 +45,68 @@ class AgentError(Exception):
     """The agent stopped without an answer."""
 
 
-@dataclass(frozen=True)
-class ToolCall:
-    name: str
-    input: dict[str, Any]
-    is_error: bool
+def ask(model: Model, conn: psycopg.Connection, question: str, max_steps: int = MAX_STEPS) -> Run:
+    """Ask the model, running the tools it calls, and return a record of what happened.
+
+    Failures are part of the record: the outcome is "error" and error says why.
+    """
+    run = Run(question, model.name, started_at=datetime.now(UTC))
+    start = time.monotonic()
+    try:
+        run.answer = _loop(model, conn, run, max_steps)
+        run.outcome = "cannot_answer" if _is_cannot_answer(run.answer) else "answered"
+    except (AgentError, ModelError) as error:
+        run.error = str(error)
+    except psycopg.Error as error:
+        # The model cannot fix the database, so stop instead of paying for more steps.
+        run.error = f"The database failed: {error}"
+    run.seconds = round(time.monotonic() - start, 2)
+    return run
 
 
-@dataclass(frozen=True)
-class Answer:
-    text: str
-    tool_calls: list[ToolCall] = field(default_factory=list)
+def _loop(model: Model, conn: psycopg.Connection, run: Run, max_steps: int) -> str:
+    # The model remembers nothing, so this list is the whole conversation and is sent every time.
+    messages: list[Message] = [run.question]
 
+    for step in range(1, max_steps + 1):
+        reply = model.reply(SYSTEM_PROMPT, TOOLS, messages)
+        run.steps = step
+        run.input_tokens += reply.input_tokens
+        run.output_tokens += reply.output_tokens
+        known = run.cost_usd is not None and reply.cost_usd is not None
+        run.cost_usd = run.cost_usd + reply.cost_usd if known else None
 
-def ask(client: anthropic.Anthropic, conn: psycopg.Connection, question: str) -> Answer:
-    """Send the question to the model and run the tools it asks for until it answers."""
-    # The API remembers nothing, so this list is the whole conversation and is sent every time.
-    messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
-    tool_calls: list[ToolCall] = []
-
-    for turn in range(1, MAX_TURNS + 1):
-        response = client.messages.create(
-            model=MODEL,
-            max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
-            tools=TOOLS,
-            messages=messages,
-            output_config={"effort": "medium"},
-        )
-
-        if response.stop_reason == "end_turn":
-            text = "".join(block.text for block in response.content if block.type == "text")
-            if not text.strip():
+        if reply.stop == "answer":
+            if not reply.text.strip():
                 raise AgentError("The model finished without an answer.")
-            return Answer(text, tool_calls)
-        # Any other reason, such as max_tokens or refusal, can leave half-written tool calls.
-        if response.stop_reason != "tool_use":
-            raise AgentError(f"The model stopped early: {response.stop_reason}.")
-
-        if turn == MAX_TURNS:
+            return reply.text
+        # Any other reason, such as a cut-off reply, can leave half-written tool calls.
+        if reply.stop != "tool_calls":
+            raise AgentError(f"The model stopped early: {reply.stop}.")
+        if step == max_steps:
             break  # the model would never see the results, so do not run the tools
 
-        # Send back the full reply, not only its text: the API needs the tool calls and thinking.
-        messages.append({"role": "assistant", "content": response.content})
         results = []
-        for block in response.content:
-            if block.type != "tool_use":
-                continue
-            content, is_error = run_tool(conn, block.name, block.input)
-            tool_calls.append(ToolCall(block.name, block.input, is_error))
-            results.append(
-                {
-                    "type": "tool_result",
-                    "tool_use_id": block.id,  # says which call this result answers
-                    "content": content,
-                    "is_error": is_error,
-                }
-            )
-        # All results go in one message, in the user role.
-        messages.append({"role": "user", "content": results})
+        for call in reply.tool_calls:
+            content, is_error = run_tool(conn, call.name, call.input)
+            run.tool_calls.append(ToolRun(call.name, call.input, content if is_error else None))
+            results.append(ToolResult(call.id, content, is_error))
+        messages += [reply, results]
 
-    raise AgentError(f"No answer after {MAX_TURNS} turns.")
+    raise AgentError(f"No answer after {max_steps} steps.")
+
+
+def _is_cannot_answer(answer: str) -> bool:
+    # Models may write a curly apostrophe or bold text.
+    return answer.replace("’", "'").lstrip("*_ \n").lower().startswith(CANNOT_ANSWER.lower())
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ask a question about the Olist data.")
     parser.add_argument("question")
+    parser.add_argument(
+        "--log", type=Path, default=runs.DEFAULT_LOG, help="log file (default: %(default)s)"
+    )
     args = parser.parse_args()
 
     url = os.environ.get(db.READER_URL_VAR, "").strip()
@@ -113,18 +114,28 @@ def main() -> None:
         sys.exit(f"Set {db.READER_URL_VAR}. See .env.example.")
     try:
         with db.connect(url) as conn:
-            answer = ask(anthropic.Anthropic(), conn, args.question)
-    except (AgentError, PermissionError, psycopg.Error, anthropic.AnthropicError) as error:
-        sys.exit(f"No answer: {error}")
-    except TypeError as error:
-        # The API client reports missing credentials as a TypeError.
-        if "authentication" not in str(error):
-            raise
-        sys.exit("No answer: no Claude API credentials found. See the README.")
-    for call in answer.tool_calls:
+            run = ask(ClaudeModel(), conn, args.question)
+    except (PermissionError, psycopg.Error) as error:
+        sys.exit(f"Could not connect to the database: {error}")
+
+    for call in run.tool_calls:
         inputs = ", ".join(f"{name}={value}" for name, value in call.input.items())
-        print(f"[{call.name}({inputs}){' failed' if call.is_error else ''}]")
-    print(answer.text)
+        print(f"[{call.name}({inputs}){' failed' if call.error else ''}]")
+    if run.answer:
+        print(run.answer)
+    print(_summary(run))
+    try:
+        runs.append(run, args.log)
+    except OSError as error:
+        print(f"Could not write the log: {error}", file=sys.stderr)
+    if run.error:
+        sys.exit(f"No answer: {run.error}")
+
+
+def _summary(run: Run) -> str:
+    cost = "unknown cost" if run.cost_usd is None else f"${run.cost_usd:.4f}"
+    tokens = run.input_tokens + run.output_tokens
+    return f"[{run.steps} steps, {tokens:,} tokens, {cost}, {run.seconds:.1f}s]"
 
 
 if __name__ == "__main__":
