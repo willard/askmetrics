@@ -30,7 +30,9 @@ _PERIOD = {
     "period": {
         "type": "string",
         "enum": list(get_args(metrics.Period)),
-        "description": "Length of each period. Default: month.",
+        "description": "Length of each period. Default: month. Weeks start on Monday. Each row is "
+        "labeled with the first day of its period, even if your dates start later, so the first "
+        "and last periods can be partial.",
     }
 }
 _RANKING = {
@@ -77,13 +79,16 @@ TOOLS = [
     _tool(
         "top_categories",
         "Best-selling product categories by revenue or units. To find growth, call it once for "
-        "each date range and compare.",
+        f"each date range with limit={metrics.MAX_LIMIT}, so no category is left out, and compare. "
+        "Do not add up orders across categories: an order with items from several categories "
+        "counts once in each.",
         _RANKING,
     ),
     _tool(
         "revenue_by_state",
         "Revenue, orders, customers and revenue per customer for each Brazilian state, by where "
-        "the customer lives.",
+        "the customer lives. Do not add up customers across states: someone who ordered from two "
+        "states counts in both.",
     ),
     _tool(
         "late_deliveries_by_period",

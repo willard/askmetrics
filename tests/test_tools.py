@@ -22,6 +22,21 @@ def test_schema_matches_function(tool):
     assert schema["required"] == [p.name for p in parameters if p.default is p.empty]
 
 
+@pytest.mark.parametrize(
+    ("name", "warning"),
+    [
+        ("top_categories", "limit=100, so no category is left out"),
+        ("top_categories", "Do not add up orders"),
+        ("revenue_by_state", "Do not add up customers"),
+        ("revenue_by_period", "can be partial"),
+        ("late_deliveries_by_period", "can be partial"),
+    ],
+)
+def test_model_is_warned_about_easy_mistakes(name, warning):
+    [tool] = [tool for tool in TOOLS if tool["name"] == name]
+    assert warning in json.dumps(tool)
+
+
 @pytest.mark.parametrize("name", FUNCTIONS)
 def test_every_tool_runs(db, name):
     content, is_error = run_tool(db, name, DATES)

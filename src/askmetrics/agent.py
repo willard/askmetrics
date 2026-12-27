@@ -59,7 +59,7 @@ def ask(client: anthropic.Anthropic, conn: psycopg.Connection, question: str) ->
     messages: list[dict[str, Any]] = [{"role": "user", "content": question}]
     tool_calls: list[ToolCall] = []
 
-    for _ in range(MAX_TURNS):
+    for turn in range(1, MAX_TURNS + 1):
         response = client.messages.create(
             model=MODEL,
             max_tokens=MAX_TOKENS,
@@ -77,6 +77,9 @@ def ask(client: anthropic.Anthropic, conn: psycopg.Connection, question: str) ->
         # Any other reason, such as max_tokens or refusal, can leave half-written tool calls.
         if response.stop_reason != "tool_use":
             raise AgentError(f"The model stopped early: {response.stop_reason}.")
+
+        if turn == MAX_TURNS:
+            break  # the model would never see the results, so do not run the tools
 
         # Send back the full reply, not only its text: the API needs the tool calls and thinking.
         messages.append({"role": "assistant", "content": response.content})
@@ -105,7 +108,7 @@ def main() -> None:
     parser.add_argument("question")
     args = parser.parse_args()
 
-    url = os.environ.get(db.READER_URL_VAR)
+    url = os.environ.get(db.READER_URL_VAR, "").strip()
     if not url:
         sys.exit(f"Set {db.READER_URL_VAR}. See .env.example.")
     try:

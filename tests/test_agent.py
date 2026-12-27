@@ -119,6 +119,14 @@ def test_model_can_correct_a_mistake(db):
     assert len(api.requests[2]["messages"]) == 5
 
 
+@pytest.mark.parametrize("url", ["", "  "])
+def test_blank_database_url_is_explained(monkeypatch, url):
+    monkeypatch.setenv(agent.db.READER_URL_VAR, url)
+    monkeypatch.setattr("sys.argv", ["askmetrics-ask", "Revenue?"])
+    with pytest.raises(SystemExit, match=f"Set {agent.db.READER_URL_VAR}"):
+        agent.main()
+
+
 def test_missing_credentials_are_explained(monkeypatch):
     def no_credentials(*_):
         raise TypeError("Could not resolve authentication method.")
@@ -145,9 +153,11 @@ def test_empty_answer_is_an_error():
 
 
 def test_endless_tool_calls_are_stopped(monkeypatch):
-    monkeypatch.setattr(agent, "run_tool", lambda *_: ("[]", False))
+    runs = []
+    monkeypatch.setattr(agent, "run_tool", lambda *_: runs.append(1) or ("[]", False))
     replies = [("tool_use", call(str(n), "revenue_by_state", {})) for n in range(50)]
     api = FakeAPI(*replies)
     with pytest.raises(AgentError, match="No answer after 10 turns"):
         ask(api.client, None, "Revenue?")
     assert len(api.requests) == agent.MAX_TURNS
+    assert len(runs) == agent.MAX_TURNS - 1  # nobody would see the last results
