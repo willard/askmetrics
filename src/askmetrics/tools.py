@@ -1,4 +1,4 @@
-"""The metric functions, described so a model can call them.
+"""The metric functions, described so a model can call them, in the agent or over MCP.
 
 TOOLS is what the model sees. run_tool() is what happens when it asks for one: only the functions
 listed here can run, and mistakes come back as messages the model can act on.
@@ -13,6 +13,13 @@ import psycopg
 
 from askmetrics import metrics
 
+# What a model must know about the data to use any of the tools.
+DATA_NOTES = """\
+- The data covers purchases from September 2016 to October 2018. Only January 2017 to August 2018 \
+is complete enough for trends. Treat the end of August 2018 as today.
+- Money is in Brazilian reais (R$). Revenue is item price on delivered orders, without freight.\
+"""
+
 FUNCTIONS = {
     "revenue_by_period": metrics.revenue_by_period,
     "top_products": metrics.top_products,
@@ -23,7 +30,12 @@ FUNCTIONS = {
 }
 
 _DATES = {
-    "start": {"type": "string", "format": "date", "description": "First purchase date, included."},
+    "start": {
+        "type": "string",
+        "format": "date",
+        "description": "First purchase date, included. "
+        "The data covers September 2016 to October 2018.",
+    },
     "end": {"type": "string", "format": "date", "description": "Last purchase date, included."},
 }
 _PERIOD = {
@@ -64,41 +76,41 @@ def _tool(name: str, description: str, options: dict[str, Any] | None = None) ->
 TOOLS = [
     _tool(
         "revenue_by_period",
-        "Revenue, number of orders and average order value for each period. Use it for totals, "
-        "growth, trends and comparing dates. For one total over a whole date range, add up the "
-        "periods.",
+        "Olist revenue (in Brazilian reais), number of orders and average order value for each "
+        "period. Use it for totals, growth, trends and comparing dates. For one total over a "
+        "whole date range, add up the periods.",
         _PERIOD,
     ),
     _tool(
         "top_products",
-        "Best-selling products by revenue or units. Products have an ID and a category but no "
-        "name.",
+        "Best-selling Olist products, by revenue (in Brazilian reais) or units. Products have an "
+        "ID and a category but no name.",
         _RANKING,
     ),
     _tool(
         "top_categories",
-        "Best-selling product categories by revenue or units. To find growth, call it once for "
-        f"each date range with limit={metrics.MAX_LIMIT}, so no category is left out, and compare. "
-        "Do not add up orders across categories: an order with items from several categories "
-        "counts once in each.",
+        "Best-selling Olist product categories, by revenue (in Brazilian reais) or units. To find "
+        f"growth, call it once for each date range with limit={metrics.MAX_LIMIT}, so no category "
+        "is left out, and compare. Do not add up orders across categories: an order with items "
+        "from several categories counts once in each.",
         _RANKING,
     ),
     _tool(
         "revenue_by_state",
-        "Revenue, orders, customers and revenue per customer for each Brazilian state, by where "
-        "the customer lives. Do not add up customers across states: someone who ordered from two "
-        "states counts in both.",
+        "Olist revenue (in Brazilian reais), orders, customers and revenue per customer for each "
+        "Brazilian state, by where the customer lives. Do not add up customers across states: "
+        "someone who ordered from two states counts in both.",
     ),
     _tool(
         "late_deliveries_by_period",
-        "Number and percentage of delivered orders that arrived after the promised date, for each "
-        "period.",
+        "Number and percentage of delivered Olist orders that arrived after the promised date, "
+        "for each period.",
         _PERIOD,
     ),
     _tool(
         "review_scores_by_delivery",
-        "Average review score, from 1 to 5, and percentage of low scores (1 or 2), for late and "
-        "on-time orders.",
+        "Average Olist review score, from 1 to 5, and percentage of low scores (1 or 2), for late "
+        "and on-time orders.",
     ),
 ]
 

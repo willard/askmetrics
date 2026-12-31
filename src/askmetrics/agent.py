@@ -17,7 +17,7 @@ from askmetrics import db, runs
 from askmetrics.claude import DEFAULT_MODEL, ClaudeModel
 from askmetrics.model import Message, Model, ModelError, ToolResult
 from askmetrics.runs import Run, ToolRun
-from askmetrics.tools import TOOLS, run_tool
+from askmetrics.tools import DATA_NOTES, TOOLS, run_tool
 
 MAX_STEPS = 10
 CANNOT_ANSWER = "I can't answer that"
@@ -25,9 +25,7 @@ CANNOT_ANSWER = "I can't answer that"
 SYSTEM_PROMPT = f"""\
 You answer business questions about Olist, a Brazilian online marketplace, using only the tools.
 
-- The data covers purchases from September 2016 to October 2018. Only January 2017 to August 2018 \
-is complete enough for trends. Treat the end of August 2018 as today.
-- Money is in Brazilian reais (R$). Revenue is item price on delivered orders, without freight.
+{DATA_NOTES}
 - Take every number from a tool result, or calculate it from one. Never guess.
 - If no tool can answer the question, start your reply with exactly "{CANNOT_ANSWER}". Then say \
 what is missing, and offer the closest thing the tools can answer, labeled as that. Do this for \

@@ -4,7 +4,7 @@
 
 Analytics agent in Python that answers data questions through safe, tested tools, with an MCP server and scored evals.
 
-> **Status:** early scaffold. The agent works, but its answers have only been checked by hand on a few questions. The MCP server and scored evals are not implemented yet.
+> **Status:** early scaffold. The agent and the MCP server work, but answers have only been checked by hand on a few questions. Scored evals are not implemented yet.
 
 ## Data
 
@@ -58,6 +58,28 @@ If no tool fits, the answer starts with "I can't answer that" and says what is m
 Every run is added to `logs/runs.jsonl` in the current folder, which git ignores: question, outcome, answer, tool calls, tokens, estimated cost and time. Runs that fail or are stopped with Ctrl-C are logged too.
 
 The loop does not depend on Claude. It uses the small interface in [`askmetrics.model`](src/askmetrics/model.py), and [`askmetrics.claude`](src/askmetrics/claude.py) is the only file that knows the Claude API. To swap the provider, write another class with a `name` and a `reply()` method.
+
+## MCP server
+
+[`askmetrics.mcp_server`](src/askmetrics/mcp_server.py) gives the same tools to other AI apps through the [Model Context Protocol](https://modelcontextprotocol.io/). It only translates: the names, descriptions, checks and queries are the ones the agent uses.
+
+![Claude Code answers a question about product categories with the askmetrics tools](docs/mcp-demo.gif)
+
+To add it to Claude Code, run this in the repository folder, after creating the read-only user:
+
+```bash
+claude mcp add askmetrics -- uv run --directory "$PWD" --env-file "$PWD/.env" askmetrics-mcp
+```
+
+Other apps need the same command, with full paths, in their MCP settings. The app starts the server itself. Tool results go to that app and its model provider.
+
+To look at the tools and try them by hand, use [MCP Inspector](https://github.com/modelcontextprotocol/inspector):
+
+```bash
+npx @modelcontextprotocol/inspector uv run --env-file .env askmetrics-mcp
+```
+
+The server uses version 2.4.1 of the [MCP Python SDK](https://py.sdk.modelcontextprotocol.io/v2/), pinned in `pyproject.toml`. Its tests connect a real MCP client in memory.
 
 ## Development
 

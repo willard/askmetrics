@@ -7,6 +7,7 @@ authors = [{ name = "Willard Macay" }]
 requires-python = ">=3.12"
 dependencies = [
     "anthropic>=2.25.0",
+    "mcp==2.4.1",
     "psycopg[binary]>=3.3.11",
 ]
 
@@ -15,6 +16,7 @@ askmetrics = "askmetrics:main"
 askmetrics-load = "askmetrics.load:main"
 askmetrics-create-reader = "askmetrics.db:main"
 askmetrics-ask = "askmetrics.agent:main"
+askmetrics-mcp = "askmetrics.mcp_server:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
