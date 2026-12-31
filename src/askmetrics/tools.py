@@ -13,11 +13,16 @@ import psycopg
 
 from askmetrics import metrics
 
-# What a model must know about the data to use any of the tools.
+# What a model must know about the data to use any of the tools. The tool descriptions repeat the
+# parts they need, because some MCP apps do not show the server's instructions to their model.
+_COMPLETE = (
+    "Only January 2017 to August 2018 is complete enough for trends. "
+    "Treat the end of August 2018 as today."
+)
+_REVENUE = "Revenue is item price on delivered orders, without freight."
 DATA_NOTES = f"""\
-- The data covers purchases from {metrics.DATA_COVERAGE}. Only January 2017 to August 2018 \
-is complete enough for trends. Treat the end of August 2018 as today.
-- Money is in Brazilian reais (R$). Revenue is item price on delivered orders, without freight.\
+- The data covers purchases from {metrics.DATA_COVERAGE}. {_COMPLETE}
+- Money is in Brazilian reais (R$). {_REVENUE}\
 """
 
 FUNCTIONS = {
@@ -33,7 +38,8 @@ _DATES = {
     "start": {
         "type": "string",
         "format": "date",
-        "description": f"First purchase date, included. The data covers {metrics.DATA_COVERAGE}.",
+        "description": f"First purchase date, included. The data covers {metrics.DATA_COVERAGE}. "
+        f"{_COMPLETE}",
     },
     "end": {"type": "string", "format": "date", "description": "Last purchase date, included."},
 }
@@ -77,13 +83,13 @@ TOOLS = [
         "revenue_by_period",
         "Olist revenue (in Brazilian reais), number of orders and average order value for each "
         "period. Use it for totals, growth, trends and comparing dates. For one total over a "
-        "whole date range, add up the periods.",
+        f"whole date range, add up the periods. {_REVENUE}",
         _PERIOD,
     ),
     _tool(
         "top_products",
         "Best-selling Olist products, by revenue (in Brazilian reais) or units. Products have an "
-        "ID and a category but no name.",
+        f"ID and a category but no name. {_REVENUE}",
         _RANKING,
     ),
     _tool(
@@ -91,14 +97,14 @@ TOOLS = [
         "Best-selling Olist product categories, by revenue (in Brazilian reais) or units. To find "
         f"growth, call it once for each date range with limit={metrics.MAX_LIMIT}, so no category "
         "is left out, and compare. Do not add up orders across categories: an order with items "
-        "from several categories counts once in each.",
+        f"from several categories counts once in each. {_REVENUE}",
         _RANKING,
     ),
     _tool(
         "revenue_by_state",
         "Olist revenue (in Brazilian reais), orders, customers and revenue per customer for each "
         "Brazilian state, by where the customer lives. Do not add up customers across states: "
-        "someone who ordered from two states counts in both.",
+        f"someone who ordered from two states counts in both. {_REVENUE}",
     ),
     _tool(
         "late_deliveries_by_period",

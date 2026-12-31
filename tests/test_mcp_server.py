@@ -95,6 +95,19 @@ async def test_database_failure_does_not_leak_details(client, connect, capsys):
     assert output.out == ""  # stdout belongs to the protocol
 
 
+async def test_spaces_around_the_database_url_are_ignored(client, connect, monkeypatch):
+    urls = []
+
+    def record(url):
+        urls.append(url)
+        return contextlib.nullcontext()
+
+    connect(record)
+    monkeypatch.setenv(mcp_server.db.READER_URL_VAR, " postgresql://localhost/none\n")
+    await client.call_tool("run_sql", {})
+    assert urls == ["postgresql://localhost/none"]
+
+
 async def test_calls_can_overlap(client, connect, monkeypatch):
     connect(lambda url: contextlib.nullcontext())
     barrier = threading.Barrier(2, timeout=5)  # opens only if both calls run at once

@@ -37,6 +37,15 @@ def test_model_is_warned_about_easy_mistakes(name, warning):
     assert warning in json.dumps(tool)
 
 
+@pytest.mark.parametrize("tool", TOOLS, ids=lambda tool: tool["name"])
+def test_descriptions_are_enough_without_the_data_notes(tool):
+    start = tool["input_schema"]["properties"]["start"]["description"]
+    assert "Only January 2017 to August 2018 is complete" in start
+    assert "Treat the end of August 2018 as today" in start
+    if "revenue" in tool["description"].lower():
+        assert "item price on delivered orders, without freight" in tool["description"]
+
+
 @pytest.mark.parametrize("name", FUNCTIONS)
 def test_every_tool_runs(db, name):
     content, is_error = run_tool(db, name, DATES)

@@ -50,7 +50,7 @@ async def call_tool(ctx: ServerRequestContext, params: CallToolRequestParams) ->
 def _run(name: str, tool_input: dict) -> tuple[str, bool]:
     try:
         # One connection per call: calls can overlap, and the server outlives database restarts.
-        with db.connect(os.environ[db.READER_URL_VAR]) as conn:
+        with db.connect(os.environ[db.READER_URL_VAR].strip()) as conn:
             return run_tool(conn, name, tool_input)
     except (PermissionError, psycopg.Error) as error:
         # The details can include the database address, so they go to the server's log only.
