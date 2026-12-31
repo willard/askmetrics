@@ -109,11 +109,21 @@ class NoQueries:
         (JAN_1, None),
         (datetime(2018, 1, 1, 12), MAR_31),
         (20180101, MAR_31),
+        (date(2020, 1, 1), date(2020, 3, 31)),
+        (date(2016, 8, 1), date(2016, 8, 31)),
+        (date(2018, 11, 1), date(2018, 11, 30)),
     ],
 )
 def test_invalid_dates_are_rejected(function, start, end):
     with pytest.raises(ValueError, match="must"):
         function(NoQueries(), start, end)
+
+
+@pytest.mark.parametrize("function", DATE_RANGE_FUNCTIONS)
+@pytest.mark.parametrize("day", [metrics.DATA_START, metrics.DATA_END])
+def test_first_and_last_day_of_the_data_are_accepted(monkeypatch, function, day):
+    monkeypatch.setattr(metrics, "_fetch", lambda *_: [])
+    assert function(None, day, day) == []
 
 
 @pytest.mark.parametrize("function", [metrics.revenue_by_period, metrics.late_deliveries_by_period])
