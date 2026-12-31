@@ -14,8 +14,8 @@ import psycopg
 from askmetrics import metrics
 
 # What a model must know about the data to use any of the tools.
-DATA_NOTES = """\
-- The data covers purchases from September 2016 to October 2018. Only January 2017 to August 2018 \
+DATA_NOTES = f"""\
+- The data covers purchases from {metrics.DATA_COVERAGE}. Only January 2017 to August 2018 \
 is complete enough for trends. Treat the end of August 2018 as today.
 - Money is in Brazilian reais (R$). Revenue is item price on delivered orders, without freight.\
 """
@@ -33,8 +33,7 @@ _DATES = {
     "start": {
         "type": "string",
         "format": "date",
-        "description": "First purchase date, included. "
-        "The data covers September 2016 to October 2018.",
+        "description": f"First purchase date, included. The data covers {metrics.DATA_COVERAGE}.",
     },
     "end": {"type": "string", "format": "date", "description": "Last purchase date, included."},
 }
@@ -116,7 +115,11 @@ TOOLS = [
 
 
 def run_tool(conn: psycopg.Connection, name: str, tool_input: dict[str, Any]) -> tuple[str, bool]:
-    """Run one tool. Return its result as text, and whether it is an error."""
+    """Run one tool. Return its result as text, and whether it is an error.
+
+    The result is a JSON list of rows. If the dates go partly outside the data, it is an object
+    with a warning and the rows.
+    """
     function = FUNCTIONS.get(name)
     if function is None:
         return f"There is no tool named {name!r}. Use one of: {', '.join(FUNCTIONS)}.", True
@@ -130,5 +133,12 @@ def run_tool(conn: psycopg.Connection, name: str, tool_input: dict[str, Any]) ->
         return f"Invalid input: {error}.", True
     except psycopg.errors.QueryCanceled:
         return "The query took too long. Try a shorter date range.", True
+    result: Any = [asdict(row) for row in rows]
+    if dates["start"] < metrics.DATA_START or dates["end"] > metrics.DATA_END:
+        warning = (
+            f"The data covers only {metrics.DATA_COVERAGE}. Dates outside that have no data, "
+            "so do not report them as zero."
+        )
+        result = {"warning": warning, "rows": result}
     # str() keeps money exact and writes dates as YYYY-MM-DD.
-    return json.dumps([asdict(row) for row in rows], default=str), False
+    return json.dumps(result, default=str), False

@@ -20,6 +20,11 @@ from psycopg.rows import class_row
 Period = Literal["day", "week", "month", "quarter", "year"]
 RankBy = Literal["revenue", "units"]
 
+# The months with purchases. Outside them, zero would mean "no data", not "no sales".
+DATA_START = date(2016, 9, 1)
+DATA_END = date(2018, 10, 31)
+DATA_COVERAGE = f"{DATA_START:%B %Y} to {DATA_END:%B %Y}"
+
 MAX_LIMIT = 100
 MAX_DAYS = 3660
 MAX_ROWS = 1000
@@ -328,6 +333,11 @@ def _check_dates(start: date, end: date) -> None:
         raise ValueError(f"start ({start}) must not be after end ({end})")
     if (end - start).days >= MAX_DAYS:
         raise ValueError(f"the date range must be at most {MAX_DAYS} days")
+    if end < DATA_START or start > DATA_END:
+        raise ValueError(
+            f"the dates must overlap the data, which covers {DATA_COVERAGE}; "
+            f"there is no data for {start} to {end}"
+        )
 
 
 def _check_limit(limit: int) -> None:
