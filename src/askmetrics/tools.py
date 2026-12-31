@@ -52,7 +52,6 @@ def _tool(name: str, description: str, options: dict[str, Any] | None = None) ->
     return {
         "name": name,
         "description": description,
-        "strict": True,  # the API makes the input match the schema
         "input_schema": {
             "type": "object",
             "properties": {**_DATES, **(options or {})},

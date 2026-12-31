@@ -53,6 +53,12 @@ uv run --env-file .env askmetrics-ask "How much did we grow in the first half of
 
 Each question makes paid calls to the Claude API and sends it the question and the tool results. The database itself stays local.
 
+If no tool fits, the answer starts with "I can't answer that" and says what is missing. The agent stops after 10 steps, where a step is one reply from the model.
+
+Every run is added to `logs/runs.jsonl` in the current folder, which git ignores: question, outcome, answer, tool calls, tokens, estimated cost and time. Runs that fail or are stopped with Ctrl-C are logged too.
+
+The loop does not depend on Claude. It uses the small interface in [`askmetrics.model`](src/askmetrics/model.py), and [`askmetrics.claude`](src/askmetrics/claude.py) is the only file that knows the Claude API. To swap the provider, write another class with a `name` and a `reply()` method.
+
 ## Development
 
 Requires [uv](https://docs.astral.sh/uv/).
