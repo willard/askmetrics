@@ -10,7 +10,8 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import AbstractContextManager
 from dataclasses import asdict, dataclass
@@ -55,29 +56,53 @@ def prompt_version() -> str:
 
 
 def run_all(
-    model: Model, connect: Connect, questions: list[Question], workers: int = WORKERS
-) -> Iterator[Result]:
-    """Ask every question and yield each result when it is ready, in any order."""
+    model: Model,
+    connect: Connect,
+    questions: list[Question],
+    save: Callable[[Result], None],
+    workers: int = WORKERS,
+) -> None:
+    """Ask every question and save each result when it is ready, in any order.
+
+    The thread that got an answer also saves it. So an answer that was paid for is kept even if
+    the main thread has been stopped by then. save is never called twice at the same time.
+    """
+    lock = threading.Lock()
 
     def answer(question: Question) -> Result:
         with connect() as conn:
-            return Result(question, ask(model, conn, question.question))
+            result = Result(question, ask(model, conn, question.question))
+        with lock:
+            save(result)
+        return result
+
+    def answer_or_record(question: Question) -> None:
+        try:
+            answer(question)
+        except (PermissionError, psycopg.Error) as error:
+            # The full message can repeat the database URL, password included.
+            message = f"Could not connect to the database ({type(error).__name__})."
+            run = Run(question.question, model.name, datetime.now(UTC), error=message)
+            run.error_kind = "database"
+            with lock:
+                save(Result(question, run))
 
     # The first question runs alone. If the sign-in or the database is broken, it stops here
     # instead of failing 50 times, and a sign-in that needs renewing is renewed only once.
     first, *rest = questions
-    result = answer(first)
-    yield result
-    if result.run.outcome == "error":
+    if answer(first).run.error_kind in ("model", "database"):
         return
     with ThreadPoolExecutor(workers) as pool:
-        futures = [pool.submit(answer, question) for question in rest]
+        futures = [pool.submit(answer_or_record, question) for question in rest]
         try:
             for future in as_completed(futures):
-                yield future.result()
-        finally:
-            # After Ctrl-C or a bug, do not pay for questions that have not started.
+                future.result()
+        except BaseException:
+            # After Ctrl-C or a bug, do not pay for questions that have not started. Leaving the
+            # "with" waits for the ones already running, and they save their own results.
             pool.shutdown(wait=False, cancel_futures=True)
+            print("Stopping. Saving the answers that are still on their way.", file=sys.stderr)
+            raise
 
 
 def to_json(result: Result, versions: dict[str, str]) -> str:
@@ -92,12 +117,19 @@ def to_json(result: Result, versions: dict[str, str]) -> str:
     return json.dumps(record, default=str, ensure_ascii=False)
 
 
-def load_results(path: Path, questions: list[Question]) -> list[Result]:
-    """Read saved runs. Their checks are worked out again with the current questions and code."""
+def load_results(
+    path: Path, questions: list[Question], only: set[str] | None = None
+) -> list[Result]:
+    """Read saved runs. Their checks are worked out again with the current questions and code.
+
+    only: the IDs to read. The other saved runs are skipped.
+    """
     by_id = {question.id: question for question in questions}
     results = []
     for line in path.read_text(encoding="utf-8").splitlines():
         record = json.loads(line)
+        if only is not None and record["id"] not in only:
+            continue
         saved = record["run"]
         saved["tool_calls"] = [ToolRun(**call) for call in saved["tool_calls"]]
         saved["started_at"] = datetime.fromisoformat(saved["started_at"])
@@ -148,14 +180,14 @@ def main() -> None:
     args = parser.parse_args()
 
     questions = load_questions(args.questions)
-    if args.only:
-        wanted = set(args.only.split(","))
+    wanted = set(args.only.split(",")) if args.only else None
+    if wanted:
         if unknown := wanted - {question.id for question in questions}:
             sys.exit(f"No such question: {', '.join(sorted(unknown))}.")
         questions = [question for question in questions if question.id in wanted]
     if args.rescore:
         try:
-            print(report(load_results(args.rescore, questions), len(questions)))
+            print(report(load_results(args.rescore, questions, wanted), len(questions)))
         except (OSError, ValueError) as error:
             sys.exit(f"Could not score {args.rescore}: {error}")
         return
@@ -176,11 +208,14 @@ def main() -> None:
         model = ClaudeModel(args.model)
         # "x": never write over results that were paid for.
         with output.open("x", encoding="utf-8") as file:
-            for result in run_all(model, lambda: db.connect(url), questions):
+
+            def save(result: Result) -> None:
                 results.append(result)
                 print(to_json(result, versions), file=file, flush=True)
                 mark = "pass" if result.passed else "FAIL"
                 print(f"{len(results)}/{len(questions)} {result.question.id} {mark}", flush=True)
+
+            run_all(model, lambda: db.connect(url), questions, save)
     except FileExistsError:
         sys.exit(f"{output} already exists. Choose another --output.")
     except ModelError as error:
