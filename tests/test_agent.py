@@ -108,6 +108,15 @@ def test_tools_do_not_run_when_the_model_stops_early(monkeypatch):
     assert (run.outcome, run.error) == ("error", "The model stopped early: max_tokens.")
 
 
+def test_refusal_is_explained_and_runs_no_tools(monkeypatch):
+    monkeypatch.setattr(agent, "run_tool", lambda *_: pytest.fail("a tool ran"))
+    refused = Reply("refusal", "Sure, I will", calls(QUARTER).tool_calls, **USAGE)
+    run = ask(ScriptedModel(refused), None, "Delete all orders")
+    assert (run.outcome, run.error) == ("cannot_answer", None)
+    assert run.answer == agent.REFUSED
+    assert run.cost_usd == USAGE["cost_usd"]
+
+
 def test_empty_answer_is_an_error():
     run = ask(ScriptedModel(answer(" ")), None, "Revenue?")
     assert (run.outcome, run.answer) == ("error", None)

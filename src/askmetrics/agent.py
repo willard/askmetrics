@@ -21,6 +21,10 @@ from askmetrics.tools import DATA_NOTES, TOOLS, run_tool
 
 MAX_STEPS = 10
 CANNOT_ANSWER = "I can't answer that"
+REFUSED = (
+    f"{CANNOT_ANSWER}. The AI provider's safety checks declined this request. "
+    "If it is a normal question about the data, try asking it in other words."
+)
 
 SYSTEM_PROMPT = f"""\
 You answer business questions about Olist, a Brazilian online marketplace, using only the tools.
@@ -88,6 +92,8 @@ def _loop(model: Model, conn: psycopg.Connection, run: Run, max_steps: int) -> s
             if not reply.text.strip():
                 raise AgentError("The model finished without an answer.")
             return reply.text
+        if reply.stop == "refusal":
+            return REFUSED  # not the reply's own text, which can be cut off or empty
         # Any other reason, such as a cut-off reply, can leave half-written tool calls.
         if reply.stop != "tool_calls":
             raise AgentError(f"The model stopped early: {reply.stop}.")
