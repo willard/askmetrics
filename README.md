@@ -4,7 +4,7 @@
 
 Analytics agent in Python that answers data questions through safe, tested tools, with an MCP server and scored evals.
 
-> **Status:** early scaffold. The agent and the MCP server work, but answers have only been checked by hand on a few questions. Scored evals are not implemented yet.
+> **Status:** early scaffold. The agent, the MCP server and the scored evals work.
 
 ## Data
 
@@ -53,11 +53,21 @@ uv run --env-file .env askmetrics-ask "How much did we grow in the first half of
 
 Each question makes paid calls to the Claude API and sends it the question and the tool results. The database itself stays local.
 
-If no tool fits, the answer starts with "I can't answer that" and says what is missing. The agent stops after 10 steps, where a step is one reply from the model.
+If no tool fits, the answer starts with "I can't answer that" and says what is missing. It also starts that way if the Claude API declines a request for safety reasons. The agent stops after 10 steps, where a step is one reply from the model.
 
 Every run is added to `logs/runs.jsonl` in the current folder, which git ignores: question, outcome, answer, tool calls, tokens, estimated cost and time. Runs that fail or are stopped with Ctrl-C are logged too.
 
 The loop does not depend on Claude. It uses the small interface in [`askmetrics.model`](src/askmetrics/model.py), and [`askmetrics.claude`](src/askmetrics/claude.py) is the only file that knows the Claude API. To swap the provider, write another class with a `name` and a `reply()` method.
+
+## Evals
+
+One command asks the agent [50 questions](evals/questions.toml) and scores the answers with plain code. It makes paid calls to the Claude API.
+
+```bash
+uv run --env-file .env askmetrics-eval
+```
+
+The first run scored [48 of 50](evals/README.md#baseline) with Claude Opus 5.6, or 49 after one expectation that was too strict was changed. The questions include vague ones, ones the data cannot answer and prompt injection. See [how the score works](evals/README.md).
 
 ## MCP server
 

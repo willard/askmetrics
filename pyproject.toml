@@ -17,6 +17,7 @@ askmetrics = "askmetrics:main"
 askmetrics-load = "askmetrics.load:main"
 askmetrics-create-reader = "askmetrics.db:main"
 askmetrics-ask = "askmetrics.agent:main"
+askmetrics-eval = "askmetrics.evaluate:main"
 askmetrics-mcp = "askmetrics.mcp_server:main"
 
 [build-system]

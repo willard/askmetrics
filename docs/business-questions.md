@@ -4,7 +4,8 @@ Twenty questions in the words a business user might use. They are written for th
 collected from real users. Terms such as revenue and late are defined in the
 [dataset guide](dataset.md#metric-definitions).
 
-SQL and expected answers for the first 17 are in [`evals/`](../evals/README.md).
+SQL and expected answers for the first 17 are in [`evals/`](../evals/README.md). The test set there
+has these 20 and 30 more.
 
 The wording is loose on purpose. The notes say what the agent has to work out or state in its answer.
 
