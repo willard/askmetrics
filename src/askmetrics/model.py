@@ -31,7 +31,9 @@ class ToolResult:
 class Reply:
     """One reply from the model."""
 
-    stop: str  # "answer", "tool_calls", or the provider's own word for stopping early
+    # "answer", "tool_calls", "refusal" if the provider declined for safety reasons, or the
+    # provider's own word for stopping early.
+    stop: str
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
     input_tokens: int = 0

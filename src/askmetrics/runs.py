@@ -25,6 +25,8 @@ class Run:
     outcome: Literal["answered", "cannot_answer", "error"] = "error"
     answer: str | None = None
     error: str | None = None
+    # What failed. "agent" means the connections worked, but the model gave no usable answer.
+    error_kind: Literal["agent", "model", "database"] | None = None
     tool_calls: list[ToolRun] = field(default_factory=list)
     steps: int = 0  # replies from the model
     input_tokens: int = 0

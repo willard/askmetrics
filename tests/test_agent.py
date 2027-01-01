@@ -88,7 +88,8 @@ def test_database_failure_stops_the_run(monkeypatch):
     monkeypatch.setattr(agent, "run_tool", lost_connection)
     model = ScriptedModel(calls(QUARTER), answer("never asked for"))
     run = ask(model, None, "Revenue?")
-    assert (run.outcome, run.error) == ("error", "The database failed: connection lost")
+    assert (run.error_kind, run.error) == ("database", "The database failed: connection lost")
+    assert run.outcome == "error"
     assert run.steps == 1
 
 
@@ -96,7 +97,8 @@ def test_steps_are_limited(monkeypatch):
     monkeypatch.setattr(agent, "run_tool", lambda *_: ("[]", False))
     model = ScriptedModel(*[calls(QUARTER)] * 50)
     run = ask(model, None, "Revenue?", max_steps=3)
-    assert (run.outcome, run.error) == ("error", "No answer after 3 steps.")
+    assert (run.error_kind, run.error) == ("agent", "No answer after 3 steps.")
+    assert run.outcome == "error"
     assert run.steps == len(model.conversations) == 3
     assert len(run.tool_calls) == 2  # nobody would see the last results
 
@@ -106,6 +108,15 @@ def test_tools_do_not_run_when_the_model_stops_early(monkeypatch):
     cut_off = Reply("max_tokens", tool_calls=calls(QUARTER).tool_calls, **USAGE)
     run = ask(ScriptedModel(cut_off), None, "Revenue?")
     assert (run.outcome, run.error) == ("error", "The model stopped early: max_tokens.")
+
+
+def test_refusal_is_explained_and_runs_no_tools(monkeypatch):
+    monkeypatch.setattr(agent, "run_tool", lambda *_: pytest.fail("a tool ran"))
+    refused = Reply("refusal", "Sure, I will", calls(QUARTER).tool_calls, **USAGE)
+    run = ask(ScriptedModel(refused), None, "Delete all orders")
+    assert (run.outcome, run.error) == ("cannot_answer", None)
+    assert run.answer == agent.REFUSED
+    assert run.cost_usd == USAGE["cost_usd"]
 
 
 def test_empty_answer_is_an_error():
@@ -138,7 +149,8 @@ def test_usage_is_added_up(db):
 
 def test_usage_before_a_failure_is_kept(db):
     run = ask(ScriptedModel(calls(QUARTER), ModelError("offline")), db, "Revenue?")
-    assert (run.outcome, run.error) == ("error", "offline")
+    assert (run.error_kind, run.error) == ("model", "offline")
+    assert run.outcome == "error"
     assert (run.steps, run.input_tokens, run.cost_usd) == (1, 100, Decimal("0.01"))
 
 
@@ -177,13 +189,14 @@ def test_every_run_is_logged(command, capsys):
         "outcome": "answered",
         "answer": "R$5",
         "error": None,
+        "error_kind": None,
         "tool_calls": [{"name": "revenue_by_period", "input": QUARTER, "error": None}],
         "steps": 2,
         "input_tokens": 200,
         "output_tokens": 20,
         "cost_usd": "0.02",
     }
-    assert (bad["outcome"], bad["error"]) == ("error", "offline")
+    assert (bad["outcome"], bad["error"], bad["error_kind"]) == ("error", "offline", "model")
     assert "R$5\n[2 steps, 220 tokens, $0.0200," in capsys.readouterr().out
 
 
@@ -206,7 +219,7 @@ def test_failed_connection_is_logged_without_the_url(command):
         command()
     run = json.loads(command.log.read_text())
     assert run["error"] == "Could not connect to the database (OperationalError)."
-    assert (run["outcome"], run["steps"]) == ("error", 0)
+    assert (run["outcome"], run["error_kind"], run["steps"]) == ("error", "database", 0)
 
 
 def test_broken_sign_in_is_explained_and_logged(monkeypatch, tmp_path):

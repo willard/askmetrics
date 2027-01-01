@@ -15,7 +15,7 @@ PRICES = {
     "claude-opus-5-6": (Decimal(4), Decimal(20)),
     "claude-sonnet-5-6": (Decimal(2), Decimal(10)),
 }
-STOPS = {"end_turn": "answer", "tool_use": "tool_calls"}
+STOPS = {"end_turn": "answer", "tool_use": "tool_calls", "refusal": "refusal"}
 
 
 class ClaudeModel:
